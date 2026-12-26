@@ -55,7 +55,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
  <div class="exs"><span class="lbl">Divisions de l'exercice :</span>
   <button class="xd" data-n="1">1</button><button class="xd" data-n="2">2</button><button class="xd" data-n="3">3</button><button class="xd" data-n="4">4</button>
   <span class="lbl">· changement toutes les 15 à 20 s</span></div>
- <div class="row"><span class="lbl">Décalage du son</span><button id="offm">−</button><span id="offv" class="lbl" style="min-width:70px">0 ms</span><button id="offp">+</button></div>
+ <div class="row"><button id="listen" class="on">🔊 Écouter 4 temps avant de taper</button></div>
+ <div class="row"><button id="calbtn">🎯 Calibrer le décalage (10 frappes)</button><span class="lbl">Décalage</span><button id="offm">−</button><span id="offv" class="lbl" style="min-width:70px">0 ms</span><button id="offp">+</button></div>
 </div>
 
 <div id="play" class="page">
@@ -73,17 +74,20 @@ var BPM=60,BEAT=60/BPM;
 var $=function(i){return document.getElementById(i)};
 var cv=$('cv'),cx=cv.getContext('2d'),W=0,H=0,DPR=1;
 var AC=null,t0=0,running=false,nextBeat=0,segs=[],div=2,sel=2,exo=false,switchAt=0,flashT=0,offMs=0,outLat=0,shown=0;
-var pool=[2,3,4,1],taps=[],hist=[];
+var pool=[2,3,4,1],taps=[],hist=[],listenOn=true,calib=false,calRaw=[];
+var SYL={1:['1'],2:['1','et'],3:['1','la','li'],4:['1','e','et','a']};
 var NAMES={1:'un coup par temps',2:'deux coups par temps · croches',3:'trois coups par temps · triolets',4:'quatre coups par temps · doubles croches'};
-try{offMs=parseInt(localStorage.getItem('rt_off')||'0',10)||0;var d0=parseInt(localStorage.getItem('rt_div')||'2',10);if(d0>=1&&d0<=4)sel=d0;var pp=JSON.parse(localStorage.getItem('rt_pool')||'null');if(pp&&pp.length)pool=pp}catch(e){}
-function save(){try{localStorage.setItem('rt_off',offMs);localStorage.setItem('rt_div',sel);localStorage.setItem('rt_pool',JSON.stringify(pool))}catch(e){}}
+try{offMs=parseInt(localStorage.getItem('rt_off')||'0',10)||0;var d0=parseInt(localStorage.getItem('rt_div')||'2',10);if(d0>=1&&d0<=4)sel=d0;var pp=JSON.parse(localStorage.getItem('rt_pool')||'null');if(pp&&pp.length)pool=pp;listenOn=localStorage.getItem('rt_listen')!=='0'}catch(e){}
+function save(){try{localStorage.setItem('rt_off',offMs);localStorage.setItem('rt_div',sel);localStorage.setItem('rt_pool',JSON.stringify(pool));localStorage.setItem('rt_listen',listenOn?'1':'0')}catch(e){}}
 function homeUI(){
  [].forEach.call(document.querySelectorAll('.dv'),function(b){b.classList.toggle('on',+b.dataset.n===sel)});
  [].forEach.call(document.querySelectorAll('.xd'),function(b){b.classList.toggle('on',pool.indexOf(+b.dataset.n)>=0)});
  $('offv').textContent=(offMs>0?'+':'')+offMs+' ms';
+ $('listen').classList.toggle('on',listenOn);
 }
 [].forEach.call(document.querySelectorAll('.dv'),function(b){b.onclick=function(){sel=+b.dataset.n;save();homeUI()}});
 [].forEach.call(document.querySelectorAll('.xd'),function(b){b.onclick=function(){var n=+b.dataset.n,i=pool.indexOf(n);if(i>=0){if(pool.length>2)pool.splice(i,1)}else pool.push(n);save();homeUI()}});
+$('listen').onclick=function(){listenOn=!listenOn;save();homeUI()};
 $('offm').onclick=function(){offMs-=5;save();homeUI()};
 $('offp').onclick=function(){offMs+=5;save();homeUI()};
 function resize(){DPR=window.devicePixelRatio||1;var r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR)}
@@ -94,10 +98,12 @@ function ensureAC(){
  outLat=(AC.outputLatency||0)+(AC.baseLatency||0);
 }
 function click(t,kind){
- var o=AC.createOscillator(),g=AC.createGain(),f,v,d;
- if(kind==='beat'){f=1500;v=.55;d=.07;o.type='square'}else{f=330;v=.035;d=.05;o.type='sine'}
- o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+ var f,v,d,f2=0;
+ if(kind==='beat'){f=620;f2=1240;v=.30;d=.11}else if(kind==='sub'){f=470;v=.13;d=.07}else{f=210;v=.02;d=.06}
+ var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+d);
  o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d+.02);
+ if(f2){var o2=AC.createOscillator(),g2=AC.createGain();o2.type='sine';o2.frequency.value=f2;g2.gain.setValueAtTime(0,t);g2.gain.linearRampToValueAtTime(v*.25,t+.004);g2.gain.exponentialRampToValueAtTime(.0001,t+d*.6);o2.connect(g2);g2.connect(AC.destination);o2.start(t);o2.stop(t+d+.02)}
 }
 function rnd(a,b){return a+Math.random()*(b-a)}
 function pickNext(){var c=pool.filter(function(x){return x!==div});if(!c.length)c=pool;return c[Math.floor(Math.random()*c.length)]}
@@ -108,15 +114,17 @@ function scheduler(){
   var k=Math.round((nextBeat-t0)/BEAT);
   if(exo&&k>0&&nextBeat>=switchAt){var last=segs[segs.length-1].n,c=pool.filter(function(x){return x!==last});if(!c.length)c=pool;var nd=c[Math.floor(Math.random()*c.length)];switchAt=nextBeat+rnd(15,20);flashT=nextBeat;segs.push({t:nextBeat,n:nd});if(segs.length>40)segs.shift()}
   click(nextBeat,'beat');
+  var sg=segAt(nextBeat);
+  if(listenOn&&!calib&&sg.n>1&&nextBeat<sg.t+4*BEAT-0.001)for(var j=1;j<sg.n;j++)click(nextBeat+j*BEAT/sg.n,'sub');
   nextBeat+=BEAT;
  }
 }
 setInterval(scheduler,25);
 function segAt(t){var s=segs[0];for(var i=0;i<segs.length;i++){if(segs[i].t<=t+0.0001)s=segs[i]}return s}
-function start(isEx){
- ensureAC();exo=isEx;running=true;taps=[];hist=[];
+function start(isEx,isCal){
+ ensureAC();exo=isEx;calib=!!isCal;calRaw=[];running=true;taps=[];hist=[];
  t0=AC.currentTime+1.2;nextBeat=t0;
- div=isEx?pool[Math.floor(Math.random()*pool.length)]:sel;
+ div=isCal?1:isEx?pool[Math.floor(Math.random()*pool.length)]:sel;
  segs=[{t:t0,n:div}];switchAt=t0+rnd(15,20);flashT=0;shown=0;
  $('home').style.display='none';$('play').style.display='block';resize();
  $('devv').textContent='';$('stats').textContent='';
@@ -124,6 +132,7 @@ function start(isEx){
 function stop(){running=false;$('play').style.display='none';$('home').style.display='flex';homeUI()}
 $('startbtn').onclick=function(){start(false)};
 $('exbtn').onclick=function(){start(true)};
+$('calbtn').onclick=function(){start(false,true)};
 function tapAudioTime(ev){
  var t=AC.currentTime;
  try{var ts=AC.getOutputTimestamp();if(ts&&ts.contextTime>0&&ts.performanceTime>0&&ev&&ev.timeStamp){t=ts.contextTime+(ev.timeStamp-ts.performanceTime)/1000}}catch(e){}
@@ -136,6 +145,10 @@ function onTap(ev){
  if(ta<t0-0.4)return;
  var rel=ta-outLat-offMs/1000;
  var s=segAt(rel),n=s.n,step=BEAT/n,k=Math.round((rel-s.t)/step),g=s.t+k*step;
+ if(calib){var rawd=(ta-outLat-g)*1000;calRaw.push(rawd);var left=10-calRaw.length;$('devv').style.color='#f2efe8';$('devv').textContent=left>0?'Encore '+left+' frappe'+(left>1?'s':''):'Fini';
+  if(calRaw.length>=10){var a=calRaw.slice(2).sort(function(x,y){return x-y}),med=a[Math.floor(a.length/2)];offMs=Math.max(-300,Math.min(300,Math.round(med/5)*5));save();setTimeout(function(){stop();alert('Décalage réglé à '+(offMs>0?'+':'')+offMs+' ms')},500)}
+  return}
+ if(listenOn&&rel<s.t+4*BEAT-0.15)return;
  var dev=(rel-g)*1000,devAbs=Math.abs(dev);
  var col=devAbs<30?'#2fd06b':devAbs<70?'#f5a524':'#ff5a4f';
  var vis=((rel-t0)/BEAT)%1;if(vis<0)vis+=1;
@@ -160,16 +173,27 @@ function draw(){
  if(!W)resize();
  cx.setTransform(DPR,0,0,DPR,0,0);cx.clearRect(0,0,W,H);
  var heard=AC.currentTime-outLat,n=segAt(heard).n;
- if(div!==n||!shown){div=n;shown=1;$('big').textContent=n;$('bigsub').textContent=NAMES[n]}
+ if(div!==n||!shown){div=n;shown=1;$('big').textContent=n}
  var b=(heard-t0)/BEAT,ph=b>=0?b-Math.floor(b):0,cnt=$('cnt');
  if(b<0)cnt.textContent='Départ dans '+Math.max(0,-b*BEAT).toFixed(1)+' s';
  else if(exo)cnt.textContent='Exercice · changement dans environ '+Math.max(0,Math.ceil(switchAt-AC.currentTime))+' s';
  else cnt.textContent='Une seule division';
  var ac=AC.currentTime;
  if(flashT&&ac>=flashT&&ac<flashT+0.1)$('flash').classList.add('f');else $('flash').classList.remove('f');
- var cy=H*0.74,L=Math.min(W-60,1400),x0=(W-L)/2;
+ var cy=H*0.74,L=Math.min(W-150,1300),x0=(W-L)/2;
  cx.lineWidth=4;cx.strokeStyle='#2c3038';cx.beginPath();cx.moveTo(x0,cy);cx.lineTo(x0+L,cy);cx.stroke();
- for(var j=0;j<=n;j++){var x=x0+L*j/n,bt=(j===0||j===n);cx.strokeStyle=bt?'#f2efe8':'#6b727c';cx.lineWidth=bt?5:3;cx.beginPath();cx.moveTo(x,cy-(bt?36:24));cx.lineTo(x,cy+(bt?36:24));cx.stroke()}
+ var sg=segAt(heard),listening=listenOn&&!calib&&b>=0&&heard<sg.t+4*BEAT&&n>1;
+ var ph2=ph*n,act=Math.floor(ph2+1e-6),since=ph2-act;
+ cx.lineWidth=5;cx.strokeStyle='#f2efe8';cx.beginPath();cx.moveTo(x0+L,cy-30);cx.lineTo(x0+L,cy+30);cx.stroke();
+ cx.textAlign='center';cx.textBaseline='middle';
+ for(var j=0;j<n;j++){var x=x0+L*j/n,hit=(b>=0&&j===act&&since<0.35);
+  cx.beginPath();cx.arc(x,cy,34,0,7);
+  if(hit){cx.fillStyle=listening?'#5aa9ff':'#f5a524';cx.fill()}else{cx.lineWidth=5;cx.strokeStyle=listening?'#3d6ea8':'#6b727c';cx.stroke()}
+  cx.fillStyle=hit?'#101216':'#f2efe8';cx.font='bold 26px system-ui';cx.fillText(SYL[n][j],x,cy+1)}
+ var sub=$('bigsub');
+ var txt=calib?'Tape exactement sur chaque clic':listening?'ÉCOUTE : n\'appuie pas encore (les ronds bleus s\'allument)':NAMES[n]+' · tape quand un rond s\'allume';
+ if(sub.textContent!==txt)sub.textContent=txt;
+ sub.style.color=listening?'#5aa9ff':'#9aa0a8';
  cx.fillStyle='#f5a524';cx.beginPath();cx.arc(x0+L*ph,cy,15,0,7);cx.fill();
  var tn=performance.now();
  for(var i=0;i<taps.length;i++){var tp=taps[i],age=(tn-tp.t)/1000;if(age>6)continue;cx.globalAlpha=Math.max(0,1-age/6);cx.fillStyle=tp.col;cx.beginPath();cx.arc(x0+L*tp.ph,cy+(tp.dev>0?62:82),12,0,7);cx.fill()}
