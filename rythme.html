@@ -13,15 +13,18 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
 button{font:inherit;color:var(--fg);background:#2a2e36;border:1px solid #3a3f49;border-radius:16px;padding:14px 20px;min-height:52px;cursor:pointer}
 button.on{background:var(--acc);color:#1b1304;border-color:var(--acc);font-weight:700}
 button.go{background:var(--ok);color:#05230f;border-color:var(--ok);font-weight:800}
-#home{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;text-align:center;overflow:auto}
+#home{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;padding:18px 24px 40px;text-align:center;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#home>*{flex:none}
+#home>.divs{margin-top:auto}
+#home>:last-child{margin-bottom:auto}
 #home h1{margin:0;font-size:clamp(26px,4.5vw,44px)}
 #home p{margin:0;color:var(--mut);font-size:clamp(15px,2.2vw,20px);max-width:720px}
 .divs{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
-.divs button.dv{width:clamp(90px,17vw,150px);height:clamp(110px,22vw,190px);font-size:clamp(44px,9vw,84px);font-weight:800;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px}
+.divs button.dv{width:clamp(90px,17vw,150px);height:clamp(90px,17vh,170px);font-size:clamp(40px,8vh,76px);font-weight:800;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px}
 .divs button.dv small{font-size:clamp(12px,1.8vw,17px);font-weight:500;opacity:.85}
 .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center}
 .lbl{color:var(--mut);font-size:16px}
-#startbtn,#exbtn{font-size:clamp(20px,3vw,28px);padding:18px 34px;min-width:260px}
+#startbtn,#exbtn{font-size:clamp(18px,2.6vw,26px);padding:14px 30px;min-width:260px}
 #exbtn{background:#2f3a52;border-color:#4a5a7d;font-weight:700}
 .exs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
 .exs button{min-height:44px;padding:8px 16px;border-radius:12px}
@@ -55,6 +58,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
  <div class="exs"><span class="lbl">Divisions de l'exercice :</span>
   <button class="xd" data-n="1">1</button><button class="xd" data-n="2">2</button><button class="xd" data-n="3">3</button><button class="xd" data-n="4">4</button>
   <span class="lbl">· changement toutes les 15 à 20 s</span></div>
+ <div class="exs"><span class="lbl">Indulgence :</span><button class="lv" data-l="0">Débutant <small>(vert &lt; 80 ms)</small></button><button class="lv" data-l="1">Normal <small>(&lt; 50 ms)</small></button><button class="lv" data-l="2">Exigeant <small>(&lt; 30 ms)</small></button></div>
  <div class="row"><button id="listen" class="on">🔊 Écouter 4 temps avant de taper</button></div>
  <div class="row"><button id="calbtn">🎯 Calibrer le décalage (10 frappes)</button><span class="lbl">Décalage</span><button id="offm">−</button><span id="offv" class="lbl" style="min-width:70px">0 ms</span><button id="offp">+</button></div>
 </div>
@@ -75,18 +79,21 @@ var $=function(i){return document.getElementById(i)};
 var cv=$('cv'),cx=cv.getContext('2d'),W=0,H=0,DPR=1;
 var AC=null,t0=0,running=false,nextBeat=0,segs=[],div=2,sel=2,exo=false,switchAt=0,flashT=0,offMs=0,outLat=0,shown=0;
 var pool=[2,3,4,1],taps=[],hist=[],listenOn=true,calib=false,calRaw=[];
+var LEV={0:{n:'Débutant',g:80,o:150},1:{n:'Normal',g:50,o:100},2:{n:'Exigeant',g:30,o:70}},lev=0;
 var SYL={1:['1'],2:['1','et'],3:['1','la','li'],4:['1','e','et','a']};
 var NAMES={1:'un coup par temps',2:'deux coups par temps · croches',3:'trois coups par temps · triolets',4:'quatre coups par temps · doubles croches'};
-try{offMs=parseInt(localStorage.getItem('rt_off')||'0',10)||0;var d0=parseInt(localStorage.getItem('rt_div')||'2',10);if(d0>=1&&d0<=4)sel=d0;var pp=JSON.parse(localStorage.getItem('rt_pool')||'null');if(pp&&pp.length)pool=pp;listenOn=localStorage.getItem('rt_listen')!=='0'}catch(e){}
-function save(){try{localStorage.setItem('rt_off',offMs);localStorage.setItem('rt_div',sel);localStorage.setItem('rt_pool',JSON.stringify(pool));localStorage.setItem('rt_listen',listenOn?'1':'0')}catch(e){}}
+try{offMs=parseInt(localStorage.getItem('rt_off')||'0',10)||0;var d0=parseInt(localStorage.getItem('rt_div')||'2',10);if(d0>=1&&d0<=4)sel=d0;var pp=JSON.parse(localStorage.getItem('rt_pool')||'null');if(pp&&pp.length)pool=pp;listenOn=localStorage.getItem('rt_listen')!=='0';var l0=parseInt(localStorage.getItem('rt_lev')||'0',10);if(LEV[l0])lev=l0}catch(e){}
+function save(){try{localStorage.setItem('rt_off',offMs);localStorage.setItem('rt_div',sel);localStorage.setItem('rt_pool',JSON.stringify(pool));localStorage.setItem('rt_listen',listenOn?'1':'0');localStorage.setItem('rt_lev',lev)}catch(e){}}
 function homeUI(){
  [].forEach.call(document.querySelectorAll('.dv'),function(b){b.classList.toggle('on',+b.dataset.n===sel)});
  [].forEach.call(document.querySelectorAll('.xd'),function(b){b.classList.toggle('on',pool.indexOf(+b.dataset.n)>=0)});
  $('offv').textContent=(offMs>0?'+':'')+offMs+' ms';
  $('listen').classList.toggle('on',listenOn);
+ [].forEach.call(document.querySelectorAll('.lv'),function(b){b.classList.toggle('on',+b.dataset.l===lev)});
 }
 [].forEach.call(document.querySelectorAll('.dv'),function(b){b.onclick=function(){sel=+b.dataset.n;save();homeUI()}});
 [].forEach.call(document.querySelectorAll('.xd'),function(b){b.onclick=function(){var n=+b.dataset.n,i=pool.indexOf(n);if(i>=0){if(pool.length>2)pool.splice(i,1)}else pool.push(n);save();homeUI()}});
+[].forEach.call(document.querySelectorAll('.lv'),function(b){b.onclick=function(){lev=+b.dataset.l;save();homeUI()}});
 $('listen').onclick=function(){listenOn=!listenOn;save();homeUI()};
 $('offm').onclick=function(){offMs-=5;save();homeUI()};
 $('offp').onclick=function(){offMs+=5;save();homeUI()};
@@ -150,19 +157,19 @@ function onTap(ev){
   return}
  if(listenOn&&rel<s.t+4*BEAT-0.15)return;
  var dev=(rel-g)*1000,devAbs=Math.abs(dev);
- var col=devAbs<30?'#2fd06b':devAbs<70?'#f5a524':'#ff5a4f';
+ var LV=LEV[lev],col=devAbs<LV.g?'#2fd06b':devAbs<LV.o?'#f5a524':'#ff5a4f';
  var vis=((rel-t0)/BEAT)%1;if(vis<0)vis+=1;
  taps.push({ph:vis,dev:dev,t:performance.now(),col:col});if(taps.length>60)taps.shift();
  hist.push(dev);if(hist.length>16)hist.shift();
  var dv=$('devv');dv.style.color=col;
- dv.textContent=(dev>=0?'+':'−')+Math.round(devAbs)+' ms '+(devAbs<15?'✓':dev>0?'(tard)':'(tôt)');
- var m=0,b=0,ok=0;hist.forEach(function(x){m+=Math.abs(x);b+=x;if(Math.abs(x)<50)ok++});m/=hist.length;b/=hist.length;
- $('stats').textContent='16 dernières frappes : écart moyen '+Math.round(m)+' ms · dans ±50 ms : '+Math.round(100*ok/hist.length)+' %'+(Math.abs(b)>=12?' · '+(b>0?'tu es en retard':'tu es en avance')+' de '+Math.round(Math.abs(b))+' ms':'');
+ dv.textContent=(dev>=0?'+':'−')+Math.round(devAbs)+' ms '+(devAbs<LV.g/2?'✓':dev>0?'(tard)':'(tôt)');
+ var m=0,b=0,ok=0;hist.forEach(function(x){m+=Math.abs(x);b+=x;if(Math.abs(x)<LV.g)ok++});m/=hist.length;b/=hist.length;
+ $('stats').textContent='16 dernières frappes : écart moyen '+Math.round(m)+' ms · dans ±'+LV.g+' ms : '+Math.round(100*ok/hist.length)+' %'+(Math.abs(b)>=12?' · '+(b>0?'tu es en retard':'tu es en avance')+' de '+Math.round(Math.abs(b))+' ms':'');
 }
 var pl=$('play');
 pl.addEventListener('pointerdown',function(e){if(e.target.closest&&e.target.closest('#quit'))return;e.preventDefault();ensureAC();onTap(e)});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&running){stop();return}if(!running||e.repeat)return;if(e.code==='Space'||e.key==='Enter'){e.preventDefault();onTap(e)}});
-document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});
+document.addEventListener('touchmove',function(e){if(running)e.preventDefault()},{passive:false});
 (function(){var q=$('quit'),bar=q.querySelector('i'),h=0,tq=0;
  function end(){clearInterval(h);h=0;bar.style.width='0'}
  q.addEventListener('pointerdown',function(e){e.stopPropagation();e.preventDefault();tq=performance.now();h=setInterval(function(){var p=(performance.now()-tq)/800;bar.style.width=Math.min(100,p*100)+'%';if(p>=1){end();stop()}},30)});
