@@ -29,6 +29,17 @@ button.go{background:var(--ok);color:#05230f;border-color:var(--ok);font-weight:
 .exs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
 .exs button{min-height:44px;padding:8px 16px;border-radius:12px}
 #play{display:none;background:var(--bg)}
+#res{display:none;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;padding:18px 20px 40px;text-align:center}
+#res .in{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px;align-items:stretch}
+#res h2{margin:0;font-size:clamp(24px,4vw,38px)}
+#res h3{margin:6px 0 0;font-size:clamp(16px,2.4vw,22px);font-weight:600;color:var(--mut);text-align:left}
+#res canvas{position:static;width:100%;height:240px;background:#1a1d22;border-radius:14px}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.kpi{background:#1a1d22;border-radius:14px;padding:10px 16px;min-width:130px}
+.kpi b{display:block;font-size:clamp(24px,4vw,36px)}.kpi span{color:var(--mut);font-size:14px}
+#restxt{color:var(--mut);font-size:clamp(15px,2.2vw,19px);text-align:left;line-height:1.4}
+table.dt{border-collapse:collapse;margin:0 auto;font-size:16px}table.dt td,table.dt th{padding:6px 14px;border-bottom:1px solid #2c3038}
+
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #big{position:absolute;left:0;right:0;top:8%;text-align:center;pointer-events:none;font-weight:900;line-height:1;font-size:clamp(120px,34vh,340px);color:var(--fg)}
 #bigsub{position:absolute;left:0;right:0;top:calc(8% + clamp(120px,34vh,340px) + 6px);text-align:center;pointer-events:none;font-size:clamp(18px,3.4vh,34px);color:var(--mut)}
@@ -72,6 +83,19 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
  <div id="flash"></div>
  <div id="quit">maintenir pour quitter<i></i></div>
 </div>
+<div id="res" class="page"><div class="in">
+ <h2 id="rtitle">Session terminée</h2>
+ <div class="kpis" id="kpis"></div>
+ <div id="restxt"></div>
+ <h3>Pendant cette session : chaque frappe (au-dessus de la ligne = en retard, en dessous = en avance)</h3>
+ <canvas id="c1"></canvas>
+ <div id="bydiv"></div>
+ <h3>Tes progrès : écart moyen par session (plus c'est bas, mieux c'est)</h3>
+ <canvas id="c2"></canvas>
+ <h3>Tes progrès : frappes à moins de 50 ms (plus c'est haut, mieux c'est)</h3>
+ <canvas id="c3"></canvas>
+ <div class="row"><button id="again" class="go">↻ Recommencer</button><button id="tohome">Accueil</button><button id="clr" style="font-size:13px;min-height:40px;padding:8px 12px">Effacer l'historique</button></div>
+</div></div>
 <script>
 (function(){
 var BPM=60,BEAT=60/BPM;
@@ -80,6 +104,8 @@ var cv=$('cv'),cx=cv.getContext('2d'),W=0,H=0,DPR=1;
 var AC=null,t0=0,running=false,nextBeat=0,segs=[],div=2,sel=2,exo=false,switchAt=0,flashT=0,offMs=0,outLat=0,shown=0;
 var pool=[2,3,4,1],taps=[],hist=[],listenOn=true,calib=false,calRaw=[];
 var LEV={0:{n:'Débutant',g:80,o:150},1:{n:'Normal',g:50,o:100},2:{n:'Exigeant',g:30,o:70}},lev=0;
+var all=[],sessMode='',sessDur=60,lastStart=null,HIST=[];
+try{HIST=JSON.parse(localStorage.getItem('rt_hist')||'[]')||[]}catch(e){HIST=[]}
 var SYL={1:['1'],2:['1','et'],3:['1','la','li'],4:['1','e','et','a']};
 var NAMES={1:'un coup par temps',2:'deux coups par temps · croches',3:'trois coups par temps · triolets',4:'quatre coups par temps · doubles croches'};
 try{offMs=parseInt(localStorage.getItem('rt_off')||'0',10)||0;var d0=parseInt(localStorage.getItem('rt_div')||'2',10);if(d0>=1&&d0<=4)sel=d0;var pp=JSON.parse(localStorage.getItem('rt_pool')||'null');if(pp&&pp.length)pool=pp;listenOn=localStorage.getItem('rt_listen')!=='0';var l0=parseInt(localStorage.getItem('rt_lev')||'0',10);if(LEV[l0])lev=l0}catch(e){}
@@ -129,14 +155,14 @@ function scheduler(){
 setInterval(scheduler,25);
 function segAt(t){var s=segs[0];for(var i=0;i<segs.length;i++){if(segs[i].t<=t+0.0001)s=segs[i]}return s}
 function start(isEx,isCal){
- ensureAC();exo=isEx;calib=!!isCal;calRaw=[];running=true;taps=[];hist=[];
+ ensureAC();exo=isEx;calib=!!isCal;calRaw=[];all=[];lastStart=[isEx,isCal];sessDur=isEx?180:60;running=true;taps=[];hist=[];
  t0=AC.currentTime+1.2;nextBeat=t0;
  div=isCal?1:isEx?pool[Math.floor(Math.random()*pool.length)]:sel;
  segs=[{t:t0,n:div}];switchAt=t0+rnd(15,20);flashT=0;shown=0;
- $('home').style.display='none';$('play').style.display='block';resize();
+ $('home').style.display='none';$('res').style.display='none';$('play').style.display='block';resize();
  $('devv').textContent='';$('stats').textContent='';
 }
-function stop(){running=false;$('play').style.display='none';$('home').style.display='flex';homeUI()}
+function stop(){running=false;$('play').style.display='none';$('res').style.display='none';$('home').style.display='flex';homeUI()}
 $('startbtn').onclick=function(){start(false)};
 $('exbtn').onclick=function(){start(true)};
 $('calbtn').onclick=function(){start(false,true)};
@@ -157,6 +183,7 @@ function onTap(ev){
   return}
  if(listenOn&&rel<s.t+4*BEAT-0.15)return;
  var dev=(rel-g)*1000,devAbs=Math.abs(dev);
+ all.push({t:rel-t0,dev:dev,n:n});
  var LV=LEV[lev],col=devAbs<LV.g?'#2fd06b':devAbs<LV.o?'#f5a524':'#ff5a4f';
  var vis=((rel-t0)/BEAT)%1;if(vis<0)vis+=1;
  taps.push({ph:vis,dev:dev,t:performance.now(),col:col});if(taps.length>60)taps.shift();
@@ -174,6 +201,63 @@ document.addEventListener('touchmove',function(e){if(running)e.preventDefault()}
  function end(){clearInterval(h);h=0;bar.style.width='0'}
  q.addEventListener('pointerdown',function(e){e.stopPropagation();e.preventDefault();tq=performance.now();h=setInterval(function(){var p=(performance.now()-tq)/800;bar.style.width=Math.min(100,p*100)+'%';if(p>=1){end();stop()}},30)});
  ['pointerup','pointercancel','pointerleave'].forEach(function(ev){q.addEventListener(ev,end)})})();
+function mean(a){var t=0;a.forEach(function(x){t+=x});return a.length?t/a.length:0}
+function cvs(c){var r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);var g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return {g:g,w:r.width,h:r.height}}
+function endSession(){
+ running=false;$('play').style.display='none';
+ var ex=exo,taps2=all.filter(function(x){return true});
+ var absd=taps2.map(function(x){return Math.abs(x.dev)}),m=mean(absd),b=mean(taps2.map(function(x){return x.dev}));
+ var ok50=taps2.length?100*absd.filter(function(x){return x<50}).length/taps2.length:0;
+ var LV=LEV[lev],okg=taps2.length?100*absd.filter(function(x){return x<LV.g}).length/taps2.length:0;
+ if(taps2.length>=8){HIST.push({d:Date.now(),ex:ex,div:ex?0:sel,n:taps2.length,m:Math.round(m),ok:Math.round(ok50),b:Math.round(b)});if(HIST.length>200)HIST.shift();try{localStorage.setItem('rt_hist',JSON.stringify(HIST))}catch(e){}}
+ $('rtitle').textContent=ex?'Exercice terminé (3 min)':'Session terminée (1 min · division '+sel+')';
+ $('kpis').innerHTML='<div class="kpi"><b>'+taps2.length+'</b><span>frappes</span></div><div class="kpi"><b>'+Math.round(m)+' ms</b><span>écart moyen</span></div><div class="kpi"><b>'+Math.round(ok50)+' %</b><span>à moins de 50 ms</span></div><div class="kpi"><b>'+Math.round(okg)+' %</b><span>dans le vert ('+LV.n+')</span></div>';
+ var tx='';
+ if(taps2.length<8)tx='Trop peu de frappes pour juger : la session n\'est pas enregistrée.';
+ else{tx=Math.abs(b)>=10?'Tendance : tu frappes '+(b>0?'en retard':'en avance')+' de '+Math.round(Math.abs(b))+' ms en moyenne. ':'Tu n\'as pas de tendance nette à être en avance ou en retard. ';
+  var same=HIST.filter(function(h){return h.ex===ex&&h!==HIST[HIST.length-1]});
+  if(same.length){var prev=same[same.length-1],dm=Math.round(m)-prev.m;tx+=(dm<0?'Mieux que la session précédente de '+(-dm)+' ms.':dm>0?'Un peu moins précis que la session précédente (+'+dm+' ms).':'Autant que la session précédente.')}
+  else tx+='C\'est ta première session de ce type : le graphique des progrès se remplira avec les suivantes.'}
+ $('restxt').textContent=tx;
+ // par division
+ var bd='';if(ex){var rows='';[1,2,3,4].forEach(function(n){var a=taps2.filter(function(x){return x.n===n});if(a.length>=3)rows+='<tr><td>'+n+'</td><td>'+a.length+' frappes</td><td>écart moyen '+Math.round(mean(a.map(function(x){return Math.abs(x.dev)})))+' ms</td></tr>'});if(rows)bd='<h3>Par division</h3><table class="dt">'+rows+'</table>'}
+ $('bydiv').innerHTML=bd;
+ $('res').style.display='block';$('res').scrollTop=0;
+ setTimeout(function(){drawCharts(taps2,ex)},30);
+}
+function drawCharts(t,ex){
+ var o=cvs($('c1')),g=o.g,W2=o.w,H2=o.h,pl=44,pr=12,pt=14,pb=26,yr=200;
+ function X(v){return pl+(W2-pl-pr)*v/Math.max(1,sessDur)}function Y(v){v=Math.max(-yr,Math.min(yr,v));return pt+(H2-pt-pb)*(1-(v+yr)/(2*yr))}
+ var gR=LEV[lev].g,oR=LEV[lev].o;
+ g.fillStyle='rgba(47,208,107,.15)';g.fillRect(pl,Y(gR),W2-pl-pr,Y(-gR)-Y(gR));
+ g.fillStyle='rgba(245,165,36,.09)';g.fillRect(pl,Y(oR),W2-pl-pr,Y(gR)-Y(oR));g.fillRect(pl,Y(-gR),W2-pl-pr,Y(-oR)-Y(-gR));
+ g.strokeStyle='#3a3f49';g.lineWidth=1;g.fillStyle='#9aa0a8';g.font='12px system-ui';g.textAlign='right';
+ [-200,-100,0,100,200].forEach(function(v){g.beginPath();g.moveTo(pl,Y(v));g.lineTo(W2-pr,Y(v));g.stroke();g.fillText((v>0?'+':'')+v,pl-6,Y(v)+4)});
+ g.textAlign='center';for(var s=0;s<=sessDur;s+=ex?30:10){g.fillText(Math.floor(s/60)+':'+('0'+(s%60)).slice(-2),X(s),H2-8)}
+ if(ex){var last=-1;t.forEach(function(x){if(x.n!==last){last=x.n;g.strokeStyle='#4a5a7d';g.setLineDash([4,4]);g.beginPath();g.moveTo(X(x.t),pt);g.lineTo(X(x.t),H2-pb);g.stroke();g.setLineDash([]);g.fillStyle='#8fa3cc';g.font='bold 15px system-ui';g.textAlign='left';g.fillText(x.n,X(x.t)+3,pt+12)}})}
+ t.forEach(function(x){var a=Math.abs(x.dev);g.fillStyle=a<gR?'#2fd06b':a<oR?'#f5a524':'#ff5a4f';g.beginPath();g.arc(X(x.t),Y(x.dev),3.5,0,7);g.fill()});
+ // moyenne glissante
+ if(t.length>4){g.strokeStyle='#f2efe8';g.lineWidth=2;g.beginPath();var f=0;for(var i=0;i<t.length;i++){var a=t.slice(Math.max(0,i-4),i+1),mv=mean(a.map(function(z){return z.dev}));var px=X(t[i].t),py=Y(mv);if(!f){g.moveTo(px,py);f=1}else g.lineTo(px,py)}g.stroke()}
+ // historique
+ var same=HIST.filter(function(h){return h.ex===ex}).slice(-30);
+ line($('c2'),same.map(function(h){return h.m}),'ms',false,same);
+ line($('c3'),same.map(function(h){return h.ok}),'%',true,same);
+}
+function line(c,v,unit,hi,hs){
+ var o=cvs(c),g=o.g,W2=o.w,H2=o.h,pl=44,pr=14,pt=16,pb=28;
+ if(v.length<2){g.fillStyle='#9aa0a8';g.font='15px system-ui';g.textAlign='center';g.fillText(v.length?'Une seule session pour l\'instant : refais-en une pour voir la courbe.':'Pas encore de session enregistrée.',W2/2,H2/2);return}
+ var mx=Math.max.apply(null,v),mn=0;if(hi){mx=100}else{mx=Math.max(50,Math.ceil(mx/50)*50)}
+ function X(i){return pl+(W2-pl-pr)*i/(v.length-1)}function Y(a){return pt+(H2-pt-pb)*(1-(a-mn)/(mx-mn))}
+ g.strokeStyle='#2c3038';g.lineWidth=1;g.fillStyle='#9aa0a8';g.font='12px system-ui';g.textAlign='right';
+ for(var k=0;k<=4;k++){var a=mn+(mx-mn)*k/4;g.beginPath();g.moveTo(pl,Y(a));g.lineTo(W2-pr,Y(a));g.stroke();g.fillText(Math.round(a)+(unit==='%'?'':''),pl-6,Y(a)+4)}
+ g.strokeStyle=hi?'#2fd06b':'#f5a524';g.lineWidth=3;g.beginPath();v.forEach(function(a,i){i?g.lineTo(X(i),Y(a)):g.moveTo(X(i),Y(a))});g.stroke();
+ g.fillStyle=g.strokeStyle;v.forEach(function(a,i){g.beginPath();g.arc(X(i),Y(a),4.5,0,7);g.fill()});
+ g.fillStyle='#9aa0a8';g.textAlign='center';[0,v.length-1].forEach(function(i){var d=new Date(hs[i].d);g.fillText(d.getDate()+'/'+(d.getMonth()+1)+' '+d.getHours()+'h'+('0'+d.getMinutes()).slice(-2),Math.min(Math.max(X(i),pl+30),W2-pr-30),H2-8)});
+ g.fillStyle='#f2efe8';g.textAlign='right';g.font='bold 14px system-ui';g.fillText('dernière : '+v[v.length-1]+(unit==='%'?' %':' ms'),W2-pr,pt+2);
+}
+$('again').onclick=function(){$('res').style.display='none';start(lastStart[0],lastStart[1])};
+$('tohome').onclick=function(){stop()};
+$('clr').onclick=function(){if(confirm('Effacer tout l\'historique des sessions ?')){HIST=[];try{localStorage.removeItem('rt_hist')}catch(e){}$('c2').getContext('2d').clearRect(0,0,9999,9999);$('c3').getContext('2d').clearRect(0,0,9999,9999);$('restxt').textContent='Historique effacé.'}};
 function draw(){
  requestAnimationFrame(draw);
  if(!running||!AC)return;
@@ -183,8 +267,9 @@ function draw(){
  if(div!==n||!shown){div=n;shown=1;$('big').textContent=n}
  var b=(heard-t0)/BEAT,ph=b>=0?b-Math.floor(b):0,cnt=$('cnt');
  if(b<0)cnt.textContent='Départ dans '+Math.max(0,-b*BEAT).toFixed(1)+' s';
- else if(exo)cnt.textContent='Exercice · changement dans environ '+Math.max(0,Math.ceil(switchAt-AC.currentTime))+' s';
- else cnt.textContent='Une seule division';
+ else{var left=Math.max(0,Math.ceil(sessDur-b*BEAT));var mm=Math.floor(left/60),ss=('0'+(left%60)).slice(-2);
+  cnt.textContent=(calib?'Calibrage':exo?'Exercice · changement dans environ '+Math.max(0,Math.ceil(switchAt-AC.currentTime))+' s':'Une division')+(calib?'':' · il reste '+mm+':'+ss);
+  if(!calib&&b*BEAT>=sessDur){endSession();return}}
  var ac=AC.currentTime;
  if(flashT&&ac>=flashT&&ac<flashT+0.1)$('flash').classList.add('f');else $('flash').classList.remove('f');
  var cy=H*0.74,L=Math.min(W-150,1300),x0=(W-L)/2;
